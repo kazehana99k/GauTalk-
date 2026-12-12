@@ -65,4 +65,4 @@ if [ $SKIPB = 0 ]; then
   apply "$TG/submodules/diff-gaussian-rasterization" "$P/sub-diff-gaussian-rasterization-cstdint.patch"
   apply "$TG/submodules/simple-knn" "$P/sub-simple-knn-cfloat.patch"
 fi
-[ $CHECK = 1 ] || echo "done: $TG is ready; build the extensions as described in README (Rendering, step 3)"
+[ $CHECK = 1 ] || echo "done: $TG is ready; build the extensions as described in README.md (Installation)"

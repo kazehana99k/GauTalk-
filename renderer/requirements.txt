@@ -1,5 +1,5 @@
-# Rendering side. First set up the TalkingGaussian environment as described in README.md, Rendering, step 3
-# (tested versions there; PyTorch3D, and the three CUDA extensions built from the patched checkout).
+# Rendering side. First set up the TalkingGaussian environment as described in README.md, Installation
+# (tested versions in renderer/docs/REFERENCE.md; PyTorch3D, and the three CUDA extensions built from the patched checkout).
 # The driving scripts in renderer/drive/ additionally use the packages below (tested versions in brackets);
 # the system ffmpeg must be on PATH.
 numpy

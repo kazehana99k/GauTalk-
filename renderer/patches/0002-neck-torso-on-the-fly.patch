@@ -1,0 +1,15 @@
+diff --git a/utils/camera_utils.py b/utils/camera_utils.py
+index e5bf4ea..cb9e12f 100644
+--- a/utils/camera_utils.py
++++ b/utils/camera_utils.py
+@@ -76,7 +76,9 @@ def loadCamOnTheFly(camera):
+     image = np.array(image.convert("RGB"))
+ 
+     bg_img = PILtoTorch(np.array(Image.open(os.path.join("/".join(image_path.split("/")[:-2]), 'bc.jpg')).convert("RGB"))).to(camera.data_device)
+-    torso_img_path = image_path.replace("gt_imgs", "torso_imgs").replace("jpg", "png")
++    # neck fix: honour a per-frame torso image (frame['torso_path'], stored by the reader as talking_dict['torso_path']).
++    # Without this, frames loaded on the fly (TG_PRELOAD=0) silently fall back to torso_imgs/<img_id>.png.
++    torso_img_path = camera.talking_dict.get('torso_path') or image_path.replace("gt_imgs", "torso_imgs").replace("jpg", "png")
+     torso_img = PILtoTorch(np.array(Image.open(torso_img_path).convert("RGBA")) * 1.0).to(camera.data_device)
+     bg = torso_img[:3] * torso_img[3:] / 255 + bg_img * (1.0 - torso_img[3:] / 255)
+ 

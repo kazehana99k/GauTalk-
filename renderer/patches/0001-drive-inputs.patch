@@ -1,0 +1,173 @@
+diff --git a/scene/dataset_readers.py b/scene/dataset_readers.py
+index 650bf82..3cdefbc 100644
+--- a/scene/dataset_readers.py
++++ b/scene/dataset_readers.py
+@@ -158,8 +158,12 @@ def readCamerasFromTransforms(path, transformsfile, white_background, extension=
+ 
+ 
+ 
++        n_torso_override = 0
+         for idx, frame in tqdm(enumerate(frames)):
+             cam_name = os.path.join(path, 'gt_imgs', str(frame["img_id"]) + extension)
++            # driving: 'img_id' selects the image-side inputs (torso, masks, landmarks), 'aud_id' (optional, defaults to
++            # img_id) selects the condition-side rows (au.csv row and, without --audio, the audio feature)
++            cond_id = int(frame.get('aud_id', frame['img_id']))
+ 
+             # NeRF 'transform_matrix' is a camera-to-world transform
+             c2w = np.array(frame["transform_matrix"])
+@@ -180,7 +184,12 @@ def readCamerasFromTransforms(path, transformsfile, white_background, extension=
+             else:
+                 image = None
+ 
+-            torso_img_path = os.path.join(path, 'torso_imgs', str(frame['img_id']) + '.png')
++            if 'torso_path' in frame:
++                # driving: optional per-frame torso image, relative to the data directory
++                torso_img_path = os.path.join(path, str(frame['torso_path']))
++                n_torso_override += 1
++            else:
++                torso_img_path = os.path.join(path, 'torso_imgs', str(frame['img_id']) + '.png')
+             if preload:
+                 torso_img = np.array(Image.open(torso_img_path).convert("RGBA")) * 1.0
+                 bg = torso_img[..., :3] * torso_img[..., 3:] / 255.0 + bg_img * (1 - torso_img[..., 3:] / 255.0)
+@@ -192,6 +201,8 @@ def readCamerasFromTransforms(path, transformsfile, white_background, extension=
+ 
+             talking_dict = {}
+             talking_dict['img_id'] = frame['img_id']
++            talking_dict['aud_id'] = cond_id
++            talking_dict['torso_path'] = torso_img_path
+ 
+             if preload:
+                 teeth_mask_path = os.path.join(path, 'teeth_mask', str(frame['img_id']) + '.npy')
+@@ -206,8 +217,8 @@ def readCamerasFromTransforms(path, transformsfile, white_background, extension=
+ 
+             
+             if audio_file == '':
+-                talking_dict['auds'] = get_audio_features(auds, 2, frame['img_id'])
+-                if frame['img_id'] > auds.shape[0]:
++                talking_dict['auds'] = get_audio_features(auds, 2, cond_id)
++                if cond_id >= auds.shape[0]:
+                     print("[warnining] audio feature is too short")
+                     break
+             else:
+@@ -216,10 +227,10 @@ def readCamerasFromTransforms(path, transformsfile, white_background, extension=
+                     break
+ 
+ 
+-            talking_dict['blink'] = torch.as_tensor(np.clip(au_blink[frame['img_id']], 0, 2) / 2)
+-            talking_dict['au25'] = [au25[frame['img_id']], au25_25, au25_50, au25_75, au25_100]
++            talking_dict['blink'] = torch.as_tensor(np.clip(au_blink[cond_id], 0, 2) / 2)
++            talking_dict['au25'] = [au25[cond_id], au25_25, au25_50, au25_75, au25_100]
+ 
+-            talking_dict['au_exp'] = torch.as_tensor(au_exp[frame['img_id']])
++            talking_dict['au_exp'] = torch.as_tensor(au_exp[cond_id])
+ 
+ 
+             [xmin, xmax, ymin, ymax] = ldmks_lips[idx].tolist()
+@@ -251,17 +262,22 @@ def readCamerasFromTransforms(path, transformsfile, white_background, extension=
+ 
+             # if idx > 200: break
+             # if idx > 6500: break
++
++        if n_torso_override:
++            print("[drive] {}: {} of {} frames use a per-frame torso image (torso_path)".format(transformsfile, n_torso_override, len(frames)))
+             
+     return cam_infos
+ 
+ def readNerfSyntheticInfo(path, white_background, eval, extension=".jpg", args=None):
+     audio_file = args.audio
+     audio_extractor = args.audio_extractor
++    # driving: TG_PRELOAD=0 keeps images on disk and loads them per frame (loadCamOnTheFly); default 1 = upstream behaviour
++    preload = os.environ.get("TG_PRELOAD", "1").strip().lower() not in ("0", "false", "no")
+     if not eval:
+         print("Reading Training Transforms")
+-        train_cam_infos = readCamerasFromTransforms(path, "transforms_train.json", white_background, extension, audio_file, audio_extractor)
++        train_cam_infos = readCamerasFromTransforms(path, "transforms_train.json", white_background, extension, audio_file, audio_extractor, preload=preload)
+     print("Reading Test Transforms")
+-    test_cam_infos = readCamerasFromTransforms(path, "transforms_val.json", white_background, extension, audio_file, audio_extractor)
++    test_cam_infos = readCamerasFromTransforms(path, "transforms_val.json", white_background, extension, audio_file, audio_extractor, preload=preload)
+     
+     # if not eval:
+     #     train_cam_infos.extend(test_cam_infos)
+diff --git a/synthesize_fuse.py b/synthesize_fuse.py
+index 5740083..ee7ab01 100644
+--- a/synthesize_fuse.py
++++ b/synthesize_fuse.py
+@@ -32,7 +32,14 @@ def dilate_fn(bin_img, ksize=13):
+     out = F.max_pool2d(bin_img, kernel_size=ksize, stride=1, padding=pad)
+     return out
+ 
+-def render_set(model_path, name, iteration, views, gaussians, motion_net, gaussians_mouth, motion_net_mouth, pipeline, background, fast, dilate):
++def load_checkpoint(path):
++    # torch >= 2.6 defaults to weights_only=True, which cannot unpickle these checkpoints; older torch has no such argument
++    try:
++        return torch.load(path, weights_only=False)
++    except TypeError:
++        return torch.load(path)
++
++def render_set(model_path, name, iteration, views, gaussians, motion_net, gaussians_mouth, motion_net_mouth, pipeline, background, fast, dilate, frames_only=False, save_alpha=False):
+     render_path = os.path.join(model_path, name, "ours_{}".format(iteration), "renders")
+     gts_path = os.path.join(model_path, name, "ours_{}".format(iteration), "gt")
+ 
+@@ -68,6 +75,12 @@ def render_set(model_path, name, iteration, views, gaussians, motion_net, gaussi
+         image = render_pkg["render"] + mouth_image * (1.0 - alpha)
+ 
+         pred = (image[0:3, ...].clamp(0, 1).permute(1, 2, 0).detach().cpu().numpy()* 255).astype(np.uint8)
++        if frames_only:
++            # driving: one PNG per frame instead of keeping the whole sequence in memory
++            imageio.imwrite(os.path.join(render_path, 'f_{0:05d}.png'.format(idx)), pred)
++            if save_alpha:
++                imageio.imwrite(os.path.join(render_path, 'a_{0:05d}.png'.format(idx)), (render_pkg["alpha"][0].clamp(0, 1).detach().cpu().numpy() * 255).astype(np.uint8))
++            continue
+         all_preds.append(pred)
+         
+         if not fast:
+@@ -76,6 +89,8 @@ def render_set(model_path, name, iteration, views, gaussians, motion_net, gaussi
+ 
+             all_gts.append(view.original_image.permute(1, 2, 0).cpu().numpy().astype(np.uint8))
+     
++    if frames_only:
++        return
+     imageio.mimwrite(os.path.join(render_path, 'out.mp4'), all_preds, fps=25, quality=8, macro_block_size=1)
+     if not fast:
+         imageio.mimwrite(os.path.join(gts_path, 'out.mp4'), all_gts, fps=25, quality=8, macro_block_size=1)
+@@ -85,7 +100,7 @@ def render_set(model_path, name, iteration, views, gaussians, motion_net, gaussi
+ 
+ 
+ 
+-def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParams, use_train : bool, fast, dilate):
++def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParams, use_train : bool, fast, dilate, frames_only=False, save_alpha=False):
+     with torch.no_grad():
+         gaussians = GaussianModel(dataset.sh_degree)
+         gaussians_mouth = GaussianModel(dataset.sh_degree)
+@@ -94,7 +109,7 @@ def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParam
+         motion_net = MotionNetwork(args=dataset).cuda()
+         motion_net_mouth = MouthMotionNetwork(args=dataset).cuda()
+ 
+-        (model_params, motion_params, model_mouth_params, motion_mouth_params) = torch.load(os.path.join(dataset.model_path, "chkpnt_fuse_latest.pth"))
++        (model_params, motion_params, model_mouth_params, motion_mouth_params) = load_checkpoint(os.path.join(dataset.model_path, "chkpnt_fuse_latest.pth"))
+         motion_net.load_state_dict(motion_params, strict=False)
+         gaussians.restore(model_params, None)
+ 
+@@ -108,7 +123,7 @@ def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParam
+         bg_color = [1,1,1] if dataset.white_background else [0, 0, 0]
+         background = torch.tensor(bg_color, dtype=torch.float32, device="cuda")
+         
+-        render_set(dataset.model_path, "test" if not use_train else "train", scene.loaded_iter, scene.getTestCameras() if not use_train else scene.getTrainCameras(), gaussians, motion_net, gaussians_mouth, motion_net_mouth, pipeline, background, fast, dilate)
++        render_set(dataset.model_path, "test" if not use_train else "train", scene.loaded_iter, scene.getTestCameras() if not use_train else scene.getTrainCameras(), gaussians, motion_net, gaussians_mouth, motion_net_mouth, pipeline, background, fast, dilate, frames_only, save_alpha)
+ 
+ if __name__ == "__main__":
+     # Set up command line argument parser
+@@ -120,10 +135,12 @@ if __name__ == "__main__":
+     parser.add_argument("--quiet", action="store_true")
+     parser.add_argument("--fast", action="store_true")
+     parser.add_argument("--dilate", action="store_true")
++    parser.add_argument("--frames_only", action="store_true", help="write renders/f_%%05d.png per frame instead of out.mp4")
++    parser.add_argument("--save_alpha", action="store_true", help="with --frames_only, also write the head-layer alpha a_%%05d.png")
+     args = get_combined_args(parser)
+     print("Rendering " + args.model_path)
+ 
+     # Initialize system state (RNG)
+     safe_state(args.quiet)
+     
+-    render_sets(model.extract(args), args.iteration, pipeline.extract(args), args.use_train, args.fast, args.dilate)
++    render_sets(model.extract(args), args.iteration, pipeline.extract(args), args.use_train, args.fast, args.dilate, args.frames_only, args.save_alpha)

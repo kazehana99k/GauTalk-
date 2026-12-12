@@ -1,0 +1,4 @@
+repository https://github.com/Fictionarry/TalkingGaussian
+commit 9bd34f732e30cd94c0a9a087a125d2dda228e258
+submodule submodules/diff-gaussian-rasterization d986da0d4cf2dfeb43b9a379b6e9fa0a7f3f7eea
+submodule submodules/simple-knn f155ec04131cb579f53443a06879d37115f4612f

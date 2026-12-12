@@ -1,0 +1,26 @@
+diff --git a/data_utils/easyportrait/mmseg/models/losses/focal_loss.py b/data_utils/easyportrait/mmseg/models/losses/focal_loss.py
+index cd43ce5..23cbead 100644
+--- a/data_utils/easyportrait/mmseg/models/losses/focal_loss.py
++++ b/data_utils/easyportrait/mmseg/models/losses/focal_loss.py
+@@ -3,7 +3,11 @@
+ import torch
+ import torch.nn as nn
+ import torch.nn.functional as F
+-from mmcv.ops import sigmoid_focal_loss as _sigmoid_focal_loss
++try:
++    from mmcv.ops import sigmoid_focal_loss as _sigmoid_focal_loss
++except ImportError:
++    # mmcv built without its compiled ops (mmcv._ext): the teeth-mask inference never computes this loss
++    _sigmoid_focal_loss = None
+ 
+ from ..builder import LOSSES
+ from .utils import weight_reduce_loss
+@@ -100,6 +104,8 @@ def sigmoid_focal_loss(pred,
+         avg_factor (int, optional): Average factor that is used to average
+             the loss. Defaults to None.
+     """
++    if _sigmoid_focal_loss is None:
++        raise RuntimeError('sigmoid_focal_loss needs mmcv built with its CUDA ops (mmcv._ext)')
+     # Function.apply does not accept keyword arguments, so the decorator
+     # "weighted_loss" is not applicable
+     final_weight = torch.ones(1, pred.size(1)).type_as(pred)

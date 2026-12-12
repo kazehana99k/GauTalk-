@@ -1,0 +1,10 @@
+# Third-party Python packages imported by the programs in this repository.
+# Versions are the ones of the environment the code was tested in (Python 3.11).
+# torch was tested as 2.11.0+cu128; install the build that matches your CUDA version.
+numpy==1.26.4
+scipy==1.17.1
+pandas==3.0.3
+scikit-learn==1.9.0
+soundfile==0.14.0
+threadpoolctl==3.6.0
+torch==2.11.0

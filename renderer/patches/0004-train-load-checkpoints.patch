@@ -1,0 +1,86 @@
+diff --git a/train_face.py b/train_face.py
+index 372afa6..a3b921c 100644
+--- a/train_face.py
++++ b/train_face.py
+@@ -33,6 +33,13 @@ try:
+ except ImportError:
+     TENSORBOARD_FOUND = False
+ 
++def load_checkpoint(path):
++    # torch >= 2.6 defaults to weights_only=True, which cannot unpickle these checkpoints; older torch has no such argument
++    try:
++        return torch.load(path, weights_only=False)
++    except TypeError:
++        return torch.load(path)
++
+ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoint_iterations, checkpoint, debug_from):
+     testing_iterations = [i for i in range(0, opt.iterations + 1, 2000)]
+     checkpoint_iterations =  saving_iterations = [i for i in range(0, opt.iterations + 1, 10000)] + [opt.iterations]
+@@ -61,7 +68,7 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
+ 
+     gaussians.training_setup(opt)
+     if checkpoint:
+-        (model_params, motion_params, motion_optimizer_params, first_iter) = torch.load(checkpoint)
++        (model_params, motion_params, motion_optimizer_params, first_iter) = load_checkpoint(checkpoint)
+         gaussians.restore(model_params, opt)
+         motion_net.load_state_dict(motion_params)
+         motion_optimizer.load_state_dict(motion_optimizer_params)
+diff --git a/train_fuse.py b/train_fuse.py
+index f649b75..5f59fd1 100644
+--- a/train_fuse.py
++++ b/train_fuse.py
+@@ -33,6 +33,13 @@ try:
+ except ImportError:
+     TENSORBOARD_FOUND = False
+ 
++def load_checkpoint(path):
++    # torch >= 2.6 defaults to weights_only=True, which cannot unpickle these checkpoints; older torch has no such argument
++    try:
++        return torch.load(path, weights_only=False)
++    except TypeError:
++        return torch.load(path)
++
+ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoint_iterations, checkpoint, debug_from):
+     opt.iterations = 10000
+     opt.densify_until_iter = 0
+@@ -57,11 +64,11 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
+     gaussians.training_setup(opt)
+     gaussians_mouth.training_setup(opt)
+ 
+-    (model_params, motion_params, _, _) = torch.load(os.path.join(scene.model_path, "chkpnt_face_latest.pth"))
++    (model_params, motion_params, _, _) = load_checkpoint(os.path.join(scene.model_path, "chkpnt_face_latest.pth"))
+     gaussians.restore(model_params, opt)
+     motion_net.load_state_dict(motion_params)
+ 
+-    (model_params, motion_params, _, _) = torch.load(os.path.join(scene.model_path, "chkpnt_mouth_latest.pth"))
++    (model_params, motion_params, _, _) = load_checkpoint(os.path.join(scene.model_path, "chkpnt_mouth_latest.pth"))
+     gaussians_mouth.restore(model_params, opt)
+     motion_net_mouth.load_state_dict(motion_params)
+ 
+diff --git a/train_mouth.py b/train_mouth.py
+index 7d11e02..7b827b7 100644
+--- a/train_mouth.py
++++ b/train_mouth.py
+@@ -33,6 +33,13 @@ try:
+ except ImportError:
+     TENSORBOARD_FOUND = False
+ 
++def load_checkpoint(path):
++    # torch >= 2.6 defaults to weights_only=True, which cannot unpickle these checkpoints; older torch has no such argument
++    try:
++        return torch.load(path, weights_only=False)
++    except TypeError:
++        return torch.load(path)
++
+ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoint_iterations, checkpoint, debug_from):
+     testing_iterations = [i for i in range(0, opt.iterations + 1, 2000)]
+     checkpoint_iterations =  saving_iterations = [i for i in range(0, opt.iterations + 1, 10000)] + [opt.iterations]
+@@ -59,7 +66,7 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
+ 
+     gaussians.training_setup(opt)
+     if checkpoint:
+-        (model_params, motion_params, motion_optimizer_params, first_iter) = torch.load(checkpoint)
++        (model_params, motion_params, motion_optimizer_params, first_iter) = load_checkpoint(checkpoint)
+         gaussians.restore(model_params, opt)
+         motion_net.load_state_dict(motion_params)
+         motion_optimizer.load_state_dict(motion_optimizer_params)

@@ -1,0 +1,14 @@
+diff --git a/train_face.py b/train_face.py
+index a3b921c..378cb5c 100644
+--- a/train_face.py
++++ b/train_face.py
+@@ -203,7 +203,8 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
+ 
+                 [xmin, xmax, ymin, ymax] = viewpoint_cam.talking_dict['lips_rect']
+                 loss += 1e-4 * (render_pkg["attn"][1, xmin:xmax, ymin:ymax]).mean()
+-                if not hair_mask_iter:
++                # a frame without any pixel labelled as hair would make these means NaN (empty selection) and the whole loss NaN
++                if not hair_mask_iter and torch.any(hair_mask).item():
+                     loss += 1e-4 * (render_pkg["attn"][1][hair_mask]).mean()
+                     loss += 1e-4 * (render_pkg["attn"][0][hair_mask]).mean()
+ 
